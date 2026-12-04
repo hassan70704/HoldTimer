@@ -5,6 +5,8 @@ import android.app.Activity
 import android.os.Bundle
 import android.os.SystemClock
 import android.os.Vibrator
+import android.os.VibrationEffect
+import android.os.Build
 import android.content.Context
 import android.view.Gravity
 import android.view.MotionEvent
@@ -12,6 +14,8 @@ import android.widget.*
 import android.graphics.Color
 import android.media.AudioManager
 import android.media.ToneGenerator
+import android.text.Editable
+import android.text.TextWatcher
 import java.util.Locale
 
 class MainActivity : Activity() {
@@ -28,6 +32,11 @@ class MainActivity : Activity() {
     private var threshold = 5.0
 
     private val handler = android.os.Handler()
+
+    private val prefs by lazy {
+        getSharedPreferences("HoldTimerPrefs", Context.MODE_PRIVATE)
+    }
+
     private val tone by lazy {
         ToneGenerator(AudioManager.STREAM_ALARM, 90)
     }
@@ -50,25 +59,27 @@ class MainActivity : Activity() {
                 }
 
                 if (vibrationSwitch.isChecked) {
-    val vib = getSystemService(
-        Context.VIBRATOR_SERVICE
-    ) as Vibrator
+                    try {
+                        val vibrator =
+                            getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
 
-    if (vib.hasVibrator()) {
-        if (android.os.Build.VERSION.SDK_INT >= 26) {
-            vib.vibrate(
-                android.os.VibrationEffect.createOneShot(
-                    350,
-                    android.os.VibrationEffect.DEFAULT_AMPLITUDE
-                )
-            )
-        } else {
-            @Suppress("DEPRECATION")
-            vib.vibrate(350L)
-        }
-    }
+                        if (vibrator.hasVibrator()) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                vibrator.vibrate(
+                                    VibrationEffect.createOneShot(
+                                        350,
+                                        VibrationEffect.DEFAULT_AMPLITUDE
+                                    )
+                                )
+                            } else {
+                                @Suppress("DEPRECATION")
+                                vibrator.vibrate(350L)
+                            }
+                        }
+                    } catch (e: Exception) {
+                        e.printStackTrace()
+                    }
                 }
-            
             }
 
             handler.postDelayed(this, 30)
@@ -106,7 +117,7 @@ class MainActivity : Activity() {
         root.addView(timerText)
 
         statusText = TextView(this).apply {
-            text = "اضغط باستمرار للبدء"
+            text = "START"
             textSize = 18f
             setTextColor(Color.LTGRAY)
             gravity = Gravity.CENTER
@@ -135,6 +146,70 @@ class MainActivity : Activity() {
         )
         lp.setMargins(0, 28, 0, 28)
         root.addView(holdArea, lp)
+
+        val settingLabel = TextView(this).apply {
+            text = "زمن التنبيه (ثوانٍ)"
+            textSize = 17f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+        }
+        root.addView(settingLabel)
+
+        thresholdInput = EditText(this).apply {
+            textSize = 20f
+            gravity = Gravity.CENTER
+            inputType =
+                android.text.InputType.TYPE_CLASS_NUMBER or
+                android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setTextColor(Color.BLACK)
+            setBackgroundColor(Color.WHITE)
+            setText(prefs.getString("threshold_seconds", "5"))
+        }
+
+        root.addView(
+            thresholdInput,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 58
+            )
+        )
+
+        thresholdInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(
+                s: CharSequence?, start: Int, count: Int, after: Int
+            ) {}
+
+            override fun onTextChanged(
+                s: CharSequence?, start: Int, before: Int, count: Int
+            ) {
+                prefs.edit()
+                    .putString("threshold_seconds", s.toString())
+                    .apply()
+            }
+
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        soundSwitch = Switch(this).apply {
+            text = "الصوت"
+            isChecked = prefs.getBoolean("sound_enabled", true)
+            setTextColor(Color.WHITE)
+        }
+        root.addView(soundSwitch)
+
+        vibrationSwitch = Switch(this).apply {
+            text = "الاهتزاز"
+            isChecked = prefs.getBoolean("vibration_enabled", true)
+            setTextColor(Color.WHITE)
+        }
+        root.addView(vibrationSwitch)
+
+        soundSwitch.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean("sound_enabled", checked).apply()
+        }
+
+        vibrationSwitch.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean("vibration_enabled", checked).apply()
+        }
 
         holdArea.setOnTouchListener { _, event ->
             when (event.action) {
@@ -167,78 +242,15 @@ class MainActivity : Activity() {
             }
         }
 
-        val settingLabel = TextView(this).apply {
-            text = "زمن التنبيه (ثوانٍ)"
-            textSize = 17f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-        }
-        root.addView(settingLabel)
-
-        thresholdInput = EditText(this).apply {
-        val prefs = getSharedPreferences("HoldTimerPrefs", MODE_PRIVATE)
-
-thresholdInput = EditText(this).apply {
-    setText(prefs.getString("threshold_seconds", "5"))
-    
-            textSize = 20f
-            gravity = Gravity.CENTER
-            inputType =
-                android.text.InputType.TYPE_CLASS_NUMBER or
-                android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
-            setTextColor(Color.BLACK)
-            setBackgroundColor(Color.WHITE)
-        }
-
-        root.addView(
-            thresholdInput,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 58
-            )
-        )
-        thresholdInput.addTextChangedListener(
-    object : android.text.TextWatcher {
-        override fun beforeTextChanged(
-            s: CharSequence?, start: Int, count: Int, after: Int
-        ) {}
-
-        override fun onTextChanged(
-            s: CharSequence?, start: Int, before: Int, count: Int
-        ) {}
-
-        override fun afterTextChanged(
-            s: android.text.Editable?
-        ) {
-            if (!s.isNullOrBlank()) {
-                prefs.edit()
-                    .putString("threshold_seconds", s.toString())
-                    .apply()
-            }
-        }
-    }
-)
-
-        soundSwitch = Switch(this).apply {
-            text = "الصوت"
-            isChecked = true
-            setTextColor(Color.WHITE)
-        }
-        root.addView(soundSwitch)
-
-        vibrationSwitch = Switch(this).apply {
-            text = "الاهتزاز"
-            isChecked = true
-            setTextColor(Color.WHITE)
-        }
-        root.addView(vibrationSwitch)
-
         setContentView(root)
     }
 
     override fun onDestroy() {
         running = false
         handler.removeCallbacks(tick)
-        tone.release()
+        if (::timerText.isInitialized) {
+            tone.release()
+        }
         super.onDestroy()
     }
 }
