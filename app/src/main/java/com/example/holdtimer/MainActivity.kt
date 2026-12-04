@@ -50,12 +50,25 @@ class MainActivity : Activity() {
                 }
 
                 if (vibrationSwitch.isChecked) {
-                    val vib = getSystemService(
-                        Context.VIBRATOR_SERVICE
-                    ) as Vibrator
+    val vib = getSystemService(
+        Context.VIBRATOR_SERVICE
+    ) as Vibrator
 
-                    if (vib.hasVibrator()) vib.vibrate(350)
+    if (vib.hasVibrator()) {
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            vib.vibrate(
+                android.os.VibrationEffect.createOneShot(
+                    350,
+                    android.os.VibrationEffect.DEFAULT_AMPLITUDE
+                )
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            vib.vibrate(350L)
+        }
+    }
                 }
+            
             }
 
             handler.postDelayed(this, 30)
@@ -163,7 +176,11 @@ class MainActivity : Activity() {
         root.addView(settingLabel)
 
         thresholdInput = EditText(this).apply {
-            setText("5")
+        val prefs = getSharedPreferences("HoldTimerPrefs", MODE_PRIVATE)
+
+thresholdInput = EditText(this).apply {
+    setText(prefs.getString("threshold_seconds", "5"))
+    
             textSize = 20f
             gravity = Gravity.CENTER
             inputType =
@@ -179,6 +196,27 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams.MATCH_PARENT, 58
             )
         )
+        thresholdInput.addTextChangedListener(
+    object : android.text.TextWatcher {
+        override fun beforeTextChanged(
+            s: CharSequence?, start: Int, count: Int, after: Int
+        ) {}
+
+        override fun onTextChanged(
+            s: CharSequence?, start: Int, before: Int, count: Int
+        ) {}
+
+        override fun afterTextChanged(
+            s: android.text.Editable?
+        ) {
+            if (!s.isNullOrBlank()) {
+                prefs.edit()
+                    .putString("threshold_seconds", s.toString())
+                    .apply()
+            }
+        }
+    }
+)
 
         soundSwitch = Switch(this).apply {
             text = "الصوت"
