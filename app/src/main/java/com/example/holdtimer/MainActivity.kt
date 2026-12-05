@@ -27,8 +27,6 @@ class MainActivity : Activity() {
     private lateinit var statusText: TextView
     private lateinit var customInput: EditText
     private lateinit var startButton: TextView
-    private lateinit var pauseButton: TextView
-    private lateinit var stopButton: TextView
     private lateinit var soundSwitch: Switch
     private lateinit var vibrationSwitch: Switch
 
@@ -42,19 +40,19 @@ class MainActivity : Activity() {
     private var selectedPreset = "5"
     private var elapsedBeforePause = 0L
     private var startTime = 0L
+
     private var running = false
     private var paused = false
+    private var finished = false
 
     private val presetViews = mutableMapOf<String, TextView>()
 
     private val bg = Color.rgb(15, 25, 40)
     private val card = Color.rgb(29, 43, 61)
     private val blue = Color.rgb(36, 132, 190)
-    private val blueDark = Color.rgb(27, 91, 133)
     private val white = Color.WHITE
     private val muted = Color.rgb(166, 181, 197)
     private val grey = Color.rgb(66, 82, 101)
-    private val red = Color.rgb(166, 65, 70)
 
     private val tone by lazy {
         ToneGenerator(AudioManager.STREAM_ALARM, 90)
@@ -172,20 +170,15 @@ class MainActivity : Activity() {
         root.addView(statusText, params(-1, dp(38)))
 
         val chooseLabel = makeText("اختر الزمن", 18f, white, true)
+        root.addView(chooseLabel, params(-1, dp(48)))
+
         root.addView(
-            chooseLabel,
-            LinearLayout.LayoutParams(-1, dp(48))
+            makePresetRow(listOf("5" to "5 ثوانٍ", "15" to "15 ثانية"))
         )
 
-        val firstRow = makePresetRow(
-            listOf("5" to "5 ثوانٍ", "15" to "15 ثانية")
+        root.addView(
+            makePresetRow(listOf("30" to "30 ثانية", "60" to "60 ثانية"))
         )
-        val secondRow = makePresetRow(
-            listOf("30" to "30 ثانية", "60" to "60 ثانية")
-        )
-
-        root.addView(firstRow)
-        root.addView(secondRow)
 
         val customCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -256,9 +249,7 @@ class MainActivity : Activity() {
                     .apply()
             }
 
-            override fun afterTextChanged(
-                s: android.text.Editable?
-            ) {}
+            override fun afterTextChanged(s: android.text.Editable?) {}
         })
 
         root.addView(
@@ -268,45 +259,26 @@ class MainActivity : Activity() {
             }
         )
 
+        // زر التحكم الوحيد
         startButton = makeAction("ابدأ", blue, 20f)
+
         root.addView(
             startButton,
-            LinearLayout.LayoutParams(-1, dp(58)).apply {
-                setMargins(0, dp(2), 0, dp(8))
+            LinearLayout.LayoutParams(-1, dp(62)).apply {
+                setMargins(0, dp(2), 0, dp(12))
             }
         )
 
         startButton.setOnClickListener {
             hideKeyboard()
-            startTimer()
-        }
 
-        val controlRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-
-        pauseButton = makeAction("إيقاف مؤقت", grey, 16f)
-        stopButton = makeAction("إيقاف", red, 16f)
-
-        controlRow.addView(
-            pauseButton,
-            LinearLayout.LayoutParams(0, dp(52), 1f).apply {
-                setMargins(0, dp(5), dp(5), dp(8))
+            when {
+                finished -> resetTimer()
+                running && !paused -> pauseTimer()
+                paused -> resumeTimer()
+                else -> startTimer()
             }
-        )
-
-        controlRow.addView(
-            stopButton,
-            LinearLayout.LayoutParams(0, dp(52), 1f).apply {
-                setMargins(dp(5), dp(5), 0, dp(8))
-            }
-        )
-
-        root.addView(controlRow)
-
-        pauseButton.setOnClickListener { togglePause() }
-        stopButton.setOnClickListener { stopTimer() }
+        }
 
         soundSwitch = Switch(this).apply {
             text = "الصوت"
@@ -369,7 +341,7 @@ class MainActivity : Activity() {
     }
 
     private fun selectPreset(value: String) {
-        if (running) return
+        if (running || paused) return
 
         val newSeconds = if (value == "custom") {
             customInput.text.toString().toDoubleOrNull()
@@ -384,13 +356,19 @@ class MainActivity : Activity() {
 
         selectedPreset = value
         selectedSeconds = newSeconds
+        finished = false
 
         prefs.edit()
             .putString("selected_preset", value)
             .putString("threshold_seconds", selectedSeconds.toString())
             .apply()
 
+        timerText.text = "00:00.00"
+        startButton.text = "ابدأ"
+
         updatePresetAppearance()
+        updateControls()
+
         statusText.text = "الوقت المحدد: ${selectedSeconds} ثانية"
     }
 
@@ -409,68 +387,95 @@ class MainActivity : Activity() {
 
         if (selectedPreset == "custom") {
             val custom = customInput.text.toString().toDoubleOrNull()
+
             if (custom == null || custom <= 0) {
                 statusText.text = "أدخل وقتًا صحيحًا أكبر من صفر"
                 return
             }
+
             selectedSeconds = custom
         }
 
         elapsedBeforePause = 0L
         startTime = SystemClock.elapsedRealtime()
+
         running = true
         paused = false
+        finished = false
 
         timerText.text = "00:00.00"
         statusText.text = "جارٍ العد..."
+
         updateControls()
 
         handler.removeCallbacks(tick)
         handler.post(tick)
     }
 
-    private fun togglePause() {
-        if (!running) return
+    private fun pauseTimer() {
+        if (!running || paused) return
 
-        if (!paused) {
-            elapsedBeforePause +=
-                SystemClock.elapsedRealtime() - startTime
-            paused = true
-            handler.removeCallbacks(tick)
-            timerText.text = formatTime(elapsedBeforePause)
-            statusText.text = "المؤقت متوقف مؤقتًا"
-        } else {
-            startTime = SystemClock.elapsedRealtime()
-            paused = false
-            statusText.text = "جارٍ العد..."
-            handler.removeCallbacks(tick)
-            handler.post(tick)
-        }
+        elapsedBeforePause +=
+            SystemClock.elapsedRealtime() - startTime
+
+        paused = true
+
+        handler.removeCallbacks(tick)
+
+        timerText.text = formatTime(elapsedBeforePause)
+        statusText.text = "المؤقت متوقف مؤقتًا"
 
         updateControls()
     }
 
-    private fun stopTimer() {
-        running = false
-        paused = false
-        elapsedBeforePause = 0L
-        handler.removeCallbacks(tick)
+    private fun resumeTimer() {
+        if (!paused) return
 
-        timerText.text = "00:00.00"
-        statusText.text = "تم إيقاف المؤقت"
+        startTime = SystemClock.elapsedRealtime()
+        paused = false
+        running = true
+
+        statusText.text = "جارٍ العد..."
+
         updateControls()
+
+        handler.removeCallbacks(tick)
+        handler.post(tick)
     }
 
     private fun finishTimer() {
         running = false
         paused = false
+        finished = true
+
         elapsedBeforePause = 0L
+
         handler.removeCallbacks(tick)
 
-        timerText.text = "00:00.00"
+        timerText.text = formatTime(
+            (selectedSeconds * 1000).toLong()
+        )
+
         statusText.text = "انتهى الوقت!"
+
         updateControls()
         playAlert()
+    }
+
+    private fun resetTimer() {
+        handler.removeCallbacks(tick)
+
+        running = false
+        paused = false
+        finished = false
+
+        elapsedBeforePause = 0L
+        startTime = 0L
+
+        timerText.text = "00:00.00"
+        statusText.text = "تمت إعادة ضبط المؤقت"
+
+        updateControls()
     }
 
     private fun playAlert() {
@@ -503,22 +508,32 @@ class MainActivity : Activity() {
     }
 
     private fun updateControls() {
-        startButton.isEnabled = !running
-        startButton.alpha = if (running) 0.5f else 1f
 
-        pauseButton.isEnabled = running
-        pauseButton.text = if (paused) "استكمال" else "إيقاف مؤقت"
-        pauseButton.alpha = if (running) 1f else 0.5f
-
-        stopButton.isEnabled = running
-        stopButton.alpha = if (running) 1f else 0.5f
-
-        presetViews.values.forEach {
-            it.isEnabled = !running
-            it.alpha = if (running) 0.5f else 1f
+        startButton.text = when {
+            finished -> "ابدأ من جديد"
+            paused -> "استمرار"
+            running -> "إيقاف مؤقت"
+            else -> "ابدأ"
         }
 
-        customInput.isEnabled = !running
+        startButton.background = rounded(
+            when {
+                finished -> grey
+                paused -> blue
+                running -> grey
+                else -> blue
+            },
+            14
+        )
+
+        val canChangeTime = !running && !paused
+
+        presetViews.values.forEach {
+            it.isEnabled = canChangeTime
+            it.alpha = if (canChangeTime) 1f else 0.5f
+        }
+
+        customInput.isEnabled = canChangeTime
     }
 
     private fun formatTime(milliseconds: Long): String {
@@ -539,6 +554,7 @@ class MainActivity : Activity() {
             val imm = getSystemService(
                 Context.INPUT_METHOD_SERVICE
             ) as InputMethodManager
+
             imm.hideSoftInputFromWindow(customInput.windowToken, 0)
             customInput.clearFocus()
         } catch (_: Exception) {}
@@ -547,9 +563,11 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         running = false
         handler.removeCallbacks(tick)
+
         try {
             tone.release()
         } catch (_: Exception) {}
+
         super.onDestroy()
     }
 }
