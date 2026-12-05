@@ -1,3 +1,4 @@
+
 package com.example.holdtimer
 
 import android.app.Activity
@@ -10,13 +11,14 @@ import android.os.VibrationEffect
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.view.Gravity
 import android.view.View
+import android.view.inputmethod.InputMethodManager
+import android.text.InputType
 import android.widget.*
-import android.text.TextWatcher
-import android.text.Editable
 import java.util.Locale
 
 class MainActivity : Activity() {
@@ -24,42 +26,46 @@ class MainActivity : Activity() {
     private lateinit var timerText: TextView
     private lateinit var statusText: TextView
     private lateinit var customInput: EditText
-    private lateinit var startButton: Button
-    private lateinit var pauseButton: Button
-    private lateinit var stopButton: Button
+    private lateinit var startButton: TextView
+    private lateinit var pauseButton: TextView
+    private lateinit var stopButton: TextView
     private lateinit var soundSwitch: Switch
     private lateinit var vibrationSwitch: Switch
 
     private val handler = Handler(Looper.getMainLooper())
+
     private val prefs by lazy {
         getSharedPreferences("HoldTimerPrefs", Context.MODE_PRIVATE)
     }
+
+    private var selectedSeconds = 5.0
+    private var selectedPreset = "5"
+    private var elapsedBeforePause = 0L
+    private var startTime = 0L
+    private var running = false
+    private var paused = false
+
+    private val presetViews = mutableMapOf<String, TextView>()
+
+    private val bg = Color.rgb(15, 25, 40)
+    private val card = Color.rgb(29, 43, 61)
+    private val blue = Color.rgb(36, 132, 190)
+    private val blueDark = Color.rgb(27, 91, 133)
+    private val white = Color.WHITE
+    private val muted = Color.rgb(166, 181, 197)
+    private val grey = Color.rgb(66, 82, 101)
+    private val red = Color.rgb(166, 65, 70)
 
     private val tone by lazy {
         ToneGenerator(AudioManager.STREAM_ALARM, 90)
     }
 
-    private var selectedSeconds = 5.0
-    private var elapsedBeforePause = 0L
-    private var startTime = 0L
-    private var running = false
-    private var paused = false
-    private var selectedPreset = "5"
-
-    private val presetButtons = mutableMapOf<String, Button>()
-
-    private val backgroundColor = Color.rgb(18, 28, 42)
-    private val blueColor = Color.rgb(36, 115, 160)
-    private val cardColor = Color.rgb(32, 44, 60)
-    private val whiteColor = Color.WHITE
-
     private val tick = object : Runnable {
         override fun run() {
             if (!running || paused) return
 
-            val elapsed =
-                elapsedBeforePause +
-                (SystemClock.elapsedRealtime() - startTime)
+            val elapsed = elapsedBeforePause +
+                SystemClock.elapsedRealtime() - startTime
 
             if (elapsed >= (selectedSeconds * 1000).toLong()) {
                 finishTimer()
@@ -74,8 +80,9 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        window.statusBarColor = backgroundColor
-        window.navigationBarColor = backgroundColor
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
+        window.decorView.systemUiVisibility = 0
 
         selectedPreset = prefs.getString("selected_preset", "5") ?: "5"
         selectedSeconds = prefs.getString("threshold_seconds", "5")
@@ -86,93 +93,96 @@ class MainActivity : Activity() {
         updateControls()
     }
 
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
+
+    private fun rounded(color: Int, radius: Int): GradientDrawable {
+        return GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radius).toFloat()
+        }
+    }
+
+    private fun makeText(
+        value: String,
+        size: Float,
+        color: Int,
+        bold: Boolean = false
+    ): TextView {
+        return TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+            gravity = Gravity.CENTER
+            if (bold) typeface = Typeface.DEFAULT_BOLD
+        }
+    }
+
+    private fun makeAction(
+        value: String,
+        color: Int,
+        textSize: Float = 18f
+    ): TextView {
+        return makeText(value, textSize, white, true).apply {
+            background = rounded(color, 14)
+            isClickable = true
+            isFocusable = true
+        }
+    }
+
+    private fun params(
+        width: Int,
+        height: Int,
+        weight: Float = 0f
+    ): LinearLayout.LayoutParams {
+        return LinearLayout.LayoutParams(width, height, weight)
+    }
+
     private fun buildInterface() {
+
         val scroll = ScrollView(this).apply {
-            setBackgroundColor(backgroundColor)
+            setBackgroundColor(bg)
             isFillViewport = true
+            clipToPadding = false
         }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(24, 25, 24, 24)
+            setPadding(dp(20), dp(18), dp(20), dp(24))
         }
 
         scroll.addView(root)
 
-        val title = TextView(this).apply {
-            text = "Hold Timer"
-            textSize = 28f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(whiteColor)
-            gravity = Gravity.CENTER
-        }
-        root.addView(title)
+        val title = makeText("HOLD TIMER", 25f, white, true)
+        root.addView(title, params(-1, dp(48)))
 
-        timerText = TextView(this).apply {
-            text = "00:00.00"
-            textSize = 55f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setTextColor(whiteColor)
-            gravity = Gravity.CENTER
-            setPadding(0, 25, 0, 8)
-        }
-        root.addView(timerText)
-
-        statusText = TextView(this).apply {
-            text = "اختر الزمن ثم اضغط بدء"
-            textSize = 16f
-            setTextColor(Color.LTGRAY)
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 25)
-        }
-        root.addView(statusText)
-
-        val chooseLabel = makeLabel("اختر الزمن")
-        root.addView(chooseLabel)
-
-        val firstRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
+        timerText = makeText("00:00.00", 58f, white, false).apply {
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            includeFontPadding = false
         }
 
-        val secondRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
+        root.addView(timerText, params(-1, dp(115)))
 
-        val values = listOf(
-            "5" to "5 ثوانٍ",
-            "15" to "15 ثانية",
-            "30" to "30 ثانية",
-            "60" to "60 ثانية"
+        statusText = makeText(
+            "اختر الزمن ثم اضغط بدء",
+            15f,
+            muted
+        )
+        root.addView(statusText, params(-1, dp(38)))
+
+        val chooseLabel = makeText("اختر الزمن", 18f, white, true)
+        root.addView(
+            chooseLabel,
+            LinearLayout.LayoutParams(-1, dp(48))
         )
 
-        values.forEachIndexed { index, pair ->
-            val button = Button(this).apply {
-                text = pair.second
-                textSize = 15f
-                isAllCaps = false
-                setTextColor(whiteColor)
-                setOnClickListener {
-                    selectPreset(pair.first)
-                }
-            }
-
-            presetButtons[pair.first] = button
-
-            val params = LinearLayout.LayoutParams(
-                0, 58, 1f
-            ).apply {
-                setMargins(5, 5, 5, 5)
-            }
-
-            if (index < 2) {
-                firstRow.addView(button, params)
-            } else {
-                secondRow.addView(button, params)
-            }
-        }
+        val firstRow = makePresetRow(
+            listOf("5" to "5 ثوانٍ", "15" to "15 ثانية")
+        )
+        val secondRow = makePresetRow(
+            listOf("30" to "30 ثانية", "60" to "60 ثانية")
+        )
 
         root.addView(firstRow)
         root.addView(secondRow)
@@ -180,54 +190,60 @@ class MainActivity : Activity() {
         val customCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(16, 14, 16, 14)
-            setBackgroundColor(cardColor)
+            setPadding(dp(16), dp(14), dp(16), dp(16))
+            background = rounded(card, 16)
         }
 
-        val customLabel = makeLabel("وقت مخصص (بالثواني)")
-        customCard.addView(customLabel)
+        val customLabel = makeText(
+            "وقت مخصص (بالثواني)",
+            17f,
+            white,
+            true
+        )
+        customCard.addView(customLabel, params(-1, dp(38)))
 
         customInput = EditText(this).apply {
-            textSize = 22f
+            textSize = 20f
             gravity = Gravity.CENTER
-            inputType =
-                android.text.InputType.TYPE_CLASS_NUMBER or
-                android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
-            setTextColor(Color.BLACK)
+            inputType = InputType.TYPE_CLASS_NUMBER or
+                InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setTextColor(Color.rgb(25, 35, 48))
             setHintTextColor(Color.GRAY)
-            hint = "أدخل الزمن"
-            setBackgroundColor(Color.WHITE)
-            setPadding(12, 8, 12, 8)
+            hint = "أدخل الزمن بالثواني"
+            setSingleLine(true)
+            background = rounded(Color.WHITE, 10)
+            setPadding(dp(12), 0, dp(12), 0)
             setText(prefs.getString("custom_seconds", "10"))
         }
 
         customCard.addView(
             customInput,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 55
-            )
+            LinearLayout.LayoutParams(-1, dp(48)).apply {
+                setMargins(0, dp(8), 0, dp(10))
+            }
         )
 
-        val customSelect = Button(this).apply {
-            text = "استخدام الوقت المخصص"
-            isAllCaps = false
-            setOnClickListener {
-                selectPreset("custom")
+        val customButton = makeAction(
+            "استخدام الوقت المخصص",
+            grey,
+            16f
+        )
+
+        customCard.addView(customButton, params(-1, dp(48)))
+
+        customButton.setOnClickListener {
+            selectPreset("custom")
+            hideKeyboard()
+        }
+
+        customInput.setOnFocusChangeListener { _, hasFocus ->
+            if (hasFocus) {
+                statusText.text = "أدخل الوقت ثم اضغط استخدام الوقت المخصص"
             }
         }
 
-        customCard.addView(customSelect)
-        root.addView(
-            customCard,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                setMargins(0, 16, 0, 16)
-            }
-        )
-
-        customInput.addTextChangedListener(object : TextWatcher {
+        customInput.addTextChangedListener(object :
+            android.text.TextWatcher {
             override fun beforeTextChanged(
                 s: CharSequence?, start: Int, count: Int, after: Int
             ) {}
@@ -240,16 +256,28 @@ class MainActivity : Activity() {
                     .apply()
             }
 
-            override fun afterTextChanged(s: Editable?) {}
+            override fun afterTextChanged(
+                s: android.text.Editable?
+            ) {}
         })
 
-        startButton = makeButton("ابدأ", blueColor)
+        root.addView(
+            customCard,
+            LinearLayout.LayoutParams(-1, -2).apply {
+                setMargins(0, dp(16), 0, dp(16))
+            }
+        )
+
+        startButton = makeAction("ابدأ", blue, 20f)
         root.addView(
             startButton,
-            fullWidthParams(60)
+            LinearLayout.LayoutParams(-1, dp(58)).apply {
+                setMargins(0, dp(2), 0, dp(8))
+            }
         )
 
         startButton.setOnClickListener {
+            hideKeyboard()
             startTimer()
         }
 
@@ -258,42 +286,46 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }
 
-        pauseButton = makeButton("إيقاف مؤقت", Color.rgb(75, 90, 110))
-        stopButton = makeButton("إيقاف", Color.rgb(170, 65, 65))
+        pauseButton = makeAction("إيقاف مؤقت", grey, 16f)
+        stopButton = makeAction("إيقاف", red, 16f)
 
-        val controlParams = LinearLayout.LayoutParams(
-            0, 55, 1f
-        ).apply {
-            setMargins(5, 12, 5, 8)
-        }
+        controlRow.addView(
+            pauseButton,
+            LinearLayout.LayoutParams(0, dp(52), 1f).apply {
+                setMargins(0, dp(5), dp(5), dp(8))
+            }
+        )
 
-        controlRow.addView(pauseButton, controlParams)
-        controlRow.addView(stopButton, controlParams)
+        controlRow.addView(
+            stopButton,
+            LinearLayout.LayoutParams(0, dp(52), 1f).apply {
+                setMargins(dp(5), dp(5), 0, dp(8))
+            }
+        )
+
         root.addView(controlRow)
 
-        pauseButton.setOnClickListener {
-            togglePause()
-        }
-
-        stopButton.setOnClickListener {
-            stopTimer()
-        }
+        pauseButton.setOnClickListener { togglePause() }
+        stopButton.setOnClickListener { stopTimer() }
 
         soundSwitch = Switch(this).apply {
             text = "الصوت"
-            textSize = 16f
-            setTextColor(whiteColor)
+            textSize = 17f
+            setTextColor(white)
             isChecked = prefs.getBoolean("sound_enabled", true)
+            textDirection = View.TEXT_DIRECTION_RTL
         }
-        root.addView(soundSwitch)
 
         vibrationSwitch = Switch(this).apply {
             text = "الاهتزاز"
-            textSize = 16f
-            setTextColor(whiteColor)
+            textSize = 17f
+            setTextColor(white)
             isChecked = prefs.getBoolean("vibration_enabled", true)
+            textDirection = View.TEXT_DIRECTION_RTL
         }
-        root.addView(vibrationSwitch)
+
+        root.addView(soundSwitch, params(-1, dp(48)))
+        root.addView(vibrationSwitch, params(-1, dp(48)))
 
         soundSwitch.setOnCheckedChangeListener { _, checked ->
             prefs.edit().putBoolean("sound_enabled", checked).apply()
@@ -306,23 +338,52 @@ class MainActivity : Activity() {
         setContentView(scroll)
     }
 
+    private fun makePresetRow(
+        items: List<Pair<String, String>>
+    ): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+
+        items.forEach { (value, label) ->
+            val item = makeAction(label, card, 16f).apply {
+                setPadding(dp(4), 0, dp(4), 0)
+            }
+
+            presetViews[value] = item
+
+            item.setOnClickListener {
+                selectPreset(value)
+            }
+
+            row.addView(
+                item,
+                LinearLayout.LayoutParams(0, dp(54), 1f).apply {
+                    setMargins(dp(4), dp(4), dp(4), dp(4))
+                }
+            )
+        }
+
+        return row
+    }
+
     private fun selectPreset(value: String) {
         if (running) return
 
-        selectedPreset = value
-
-        if (value == "custom") {
-            val custom = customInput.text.toString().toDoubleOrNull()
-
-            if (custom == null || custom <= 0) {
-                statusText.text = "أدخل وقتًا صحيحًا أكبر من صفر"
-                return
-            }
-
-            selectedSeconds = custom
+        val newSeconds = if (value == "custom") {
+            customInput.text.toString().toDoubleOrNull()
         } else {
-            selectedSeconds = value.toDouble()
+            value.toDoubleOrNull()
         }
+
+        if (newSeconds == null || newSeconds <= 0) {
+            statusText.text = "أدخل وقتًا صحيحًا أكبر من صفر"
+            return
+        }
+
+        selectedPreset = value
+        selectedSeconds = newSeconds
 
         prefs.edit()
             .putString("selected_preset", value)
@@ -334,9 +395,11 @@ class MainActivity : Activity() {
     }
 
     private fun updatePresetAppearance() {
-        presetButtons.forEach { (value, button) ->
-            button.setBackgroundColor(
-                if (selectedPreset == value) blueColor else cardColor
+        presetViews.forEach { (value, view) ->
+            val selected = selectedPreset == value
+            view.background = rounded(
+                if (selected) blue else card,
+                12
             )
         }
     }
@@ -346,12 +409,10 @@ class MainActivity : Activity() {
 
         if (selectedPreset == "custom") {
             val custom = customInput.text.toString().toDoubleOrNull()
-
             if (custom == null || custom <= 0) {
                 statusText.text = "أدخل وقتًا صحيحًا أكبر من صفر"
                 return
             }
-
             selectedSeconds = custom
         }
 
@@ -374,16 +435,13 @@ class MainActivity : Activity() {
         if (!paused) {
             elapsedBeforePause +=
                 SystemClock.elapsedRealtime() - startTime
-
             paused = true
             handler.removeCallbacks(tick)
-
             timerText.text = formatTime(elapsedBeforePause)
             statusText.text = "المؤقت متوقف مؤقتًا"
         } else {
             startTime = SystemClock.elapsedRealtime()
             paused = false
-
             statusText.text = "جارٍ العد..."
             handler.removeCallbacks(tick)
             handler.post(tick)
@@ -396,12 +454,10 @@ class MainActivity : Activity() {
         running = false
         paused = false
         elapsedBeforePause = 0L
-
         handler.removeCallbacks(tick)
 
         timerText.text = "00:00.00"
         statusText.text = "تم إيقاف المؤقت"
-
         updateControls()
     }
 
@@ -409,12 +465,10 @@ class MainActivity : Activity() {
         running = false
         paused = false
         elapsedBeforePause = 0L
-
         handler.removeCallbacks(tick)
 
         timerText.text = "00:00.00"
         statusText.text = "انتهى الوقت!"
-
         updateControls()
         playAlert()
     }
@@ -423,9 +477,7 @@ class MainActivity : Activity() {
         if (soundSwitch.isChecked) {
             try {
                 tone.startTone(ToneGenerator.TONE_PROP_BEEP, 700)
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
+            } catch (_: Exception) {}
         }
 
         if (vibrationSwitch.isChecked) {
@@ -446,9 +498,7 @@ class MainActivity : Activity() {
                         vibrator.vibrate(350L)
                     }
                 }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
+            } catch (_: Exception) {}
         }
     }
 
@@ -458,12 +508,14 @@ class MainActivity : Activity() {
 
         pauseButton.isEnabled = running
         pauseButton.text = if (paused) "استكمال" else "إيقاف مؤقت"
+        pauseButton.alpha = if (running) 1f else 0.5f
 
         stopButton.isEnabled = running
         stopButton.alpha = if (running) 1f else 0.5f
 
-        presetButtons.values.forEach {
+        presetViews.values.forEach {
             it.isEnabled = !running
+            it.alpha = if (running) 0.5f else 1f
         }
 
         customInput.isEnabled = !running
@@ -482,33 +534,14 @@ class MainActivity : Activity() {
         )
     }
 
-    private fun makeLabel(value: String): TextView {
-        return TextView(this).apply {
-            text = value
-            textSize = 16f
-            setTextColor(whiteColor)
-            gravity = Gravity.CENTER
-            setPadding(0, 5, 0, 10)
-        }
-    }
-
-    private fun makeButton(value: String, color: Int): Button {
-        return Button(this).apply {
-            text = value
-            textSize = 17f
-            isAllCaps = false
-            setTextColor(whiteColor)
-            setBackgroundColor(color)
-        }
-    }
-
-    private fun fullWidthParams(height: Int): LinearLayout.LayoutParams {
-        return LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            height
-        ).apply {
-            setMargins(0, 8, 0, 8)
-        }
+    private fun hideKeyboard() {
+        try {
+            val imm = getSystemService(
+                Context.INPUT_METHOD_SERVICE
+            ) as InputMethodManager
+            imm.hideSoftInputFromWindow(customInput.windowToken, 0)
+            customInput.clearFocus()
+        } catch (_: Exception) {}
     }
 
     override fun onDestroy() {
@@ -516,9 +549,7 @@ class MainActivity : Activity() {
         handler.removeCallbacks(tick)
         try {
             tone.release()
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
+        } catch (_: Exception) {}
         super.onDestroy()
     }
 }
