@@ -31,8 +31,9 @@ class MainActivity : Activity() {
     private lateinit var customButton: TextView
     private lateinit var gearButton: TextView
     private lateinit var startButton: TextView
-    private lateinit var soundButton: TextView
-    private lateinit var vibrationButton: TextView
+    private lateinit var soundText: TextView
+    private lateinit var vibrationText: TextView
+    private lateinit var soundPickerText: TextView
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -65,11 +66,11 @@ class MainActivity : Activity() {
     private val white = Color.WHITE
     private val muted = Color.rgb(166, 181, 197)
     private val grey = Color.rgb(66, 82, 101)
-    private val green = Color.rgb(35, 155, 90)
-    private val red = Color.rgb(190, 65, 70)
+    private val green = Color.rgb(35, 175, 100)
+    private val red = Color.rgb(220, 65, 70)
 
     companion object {
-        private const val SOUND_PICKER_REQUEST = 1001
+        private const val SOUND_REQUEST = 1001
     }
 
     private val tick = object : Runnable {
@@ -106,13 +107,12 @@ class MainActivity : Activity() {
 
         soundEnabled = prefs.getBoolean("sound_enabled", true)
         vibrationEnabled = prefs.getBoolean("vibration_enabled", true)
-
         selectedSoundUri = prefs.getString("sound_uri", null)
 
         buildInterface()
         updatePresetAppearance()
+        updateSoundAppearance()
         updateControls()
-        updateSoundButtons()
     }
 
     private fun dp(value: Int): Int =
@@ -136,19 +136,16 @@ class MainActivity : Activity() {
             textSize = size
             setTextColor(color)
             gravity = Gravity.CENTER
-
-            if (bold) {
-                typeface = Typeface.DEFAULT_BOLD
-            }
+            if (bold) typeface = Typeface.DEFAULT_BOLD
         }
     }
 
     private fun makeAction(
         value: String,
         color: Int,
-        textSize: Float = 18f
+        size: Float = 18f
     ): TextView {
-        return makeText(value, textSize, white, true).apply {
+        return makeText(value, size, white, true).apply {
             background = rounded(color, 14)
             isClickable = true
             isFocusable = true
@@ -159,9 +156,7 @@ class MainActivity : Activity() {
         width: Int,
         height: Int,
         weight: Float = 0f
-    ): LinearLayout.LayoutParams {
-        return LinearLayout.LayoutParams(width, height, weight)
-    }
+    ) = LinearLayout.LayoutParams(width, height, weight)
 
     private fun buildInterface() {
 
@@ -174,26 +169,22 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-
-            setPadding(
-                dp(20),
-                dp(34),
-                dp(20),
-                dp(24)
-            )
+            setPadding(dp(20), dp(48), dp(20), dp(28))
         }
 
         scroll.addView(root)
 
-        // HOLDIX BRAND
+        // APP NAME
+
+        val logo = makeText("H", 28f, blue, true).apply {
+            background = rounded(card, 14)
+        }
+
+        val brandName = makeText("HOLDIX", 27f, white, true)
 
         val brandRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-        }
-
-        val logo = makeText("H", 29f, blue, true).apply {
-            background = rounded(card, 14)
         }
 
         brandRow.addView(
@@ -203,31 +194,17 @@ class MainActivity : Activity() {
             }
         )
 
-        val brandName = makeText("HOLDIX", 27f, white, true)
-
-        brandRow.addView(
-            brandName,
-            params(-2, dp(48))
-        )
-
+        brandRow.addView(brandName, params(-2, dp(48)))
         root.addView(brandRow, params(-1, dp(55)))
 
-        val subtitle = makeText(
-            "PRECISION TIMER",
-            11f,
-            muted,
-            true
+        root.addView(
+            makeText("PRECISION TIMER", 10f, muted, true),
+            params(-1, dp(24))
         )
-
-        root.addView(subtitle, params(-1, dp(27)))
 
         // TIMER
 
-        timerText = makeText(
-            "00:00.00",
-            58f,
-            white
-        ).apply {
+        timerText = makeText("00:00.00", 58f, white).apply {
             typeface = Typeface.create(
                 "sans-serif-light",
                 Typeface.NORMAL
@@ -238,21 +215,19 @@ class MainActivity : Activity() {
         root.addView(timerText, params(-1, dp(115)))
 
         statusText = makeText(
-            "اختر الزمن ثم اضغط بدء",
+            "اختر الزمن ثم اضغط ابدأ",
             15f,
             muted
         )
 
         root.addView(statusText, params(-1, dp(38)))
 
-        val chooseLabel = makeText(
-            "اختر الزمن",
-            18f,
-            white,
-            true
+        root.addView(
+            makeText("اختر الزمن", 18f, white, true),
+            params(-1, dp(45))
         )
 
-        root.addView(chooseLabel, params(-1, dp(48)))
+        // PRESETS ROW 1
 
         root.addView(
             makePresetRow(
@@ -263,16 +238,26 @@ class MainActivity : Activity() {
             )
         )
 
-        root.addView(
-            makePresetRow(
-                listOf(
-                    "30" to "30 ثانية"
-                )
-            )
+        // PRESETS ROW 2: 30 + CUSTOM
 
+        val secondRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+
+        val thirtyButton = makeAction("30 ثانية", card, 16f)
+        presetViews["30"] = thirtyButton
+
+        thirtyButton.setOnClickListener {
+            selectPreset("30")
+        }
+
+        secondRow.addView(
+            thirtyButton,
+            LinearLayout.LayoutParams(0, dp(54), 1f).apply {
+                setMargins(dp(4), dp(4), dp(4), dp(4))
+            }
         )
-
-        // CUSTOM BUTTON IN PLACE OF 60 SECONDS
 
         val customContainer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -280,22 +265,12 @@ class MainActivity : Activity() {
             background = rounded(card, 12)
         }
 
-        customButton = makeText(
-            "مخصص",
-            16f,
-            white,
-            true
-        ).apply {
+        customButton = makeText("مخصص", 16f, white, true).apply {
             isClickable = true
             isFocusable = true
         }
 
-        gearButton = makeText(
-            "⚙",
-            23f,
-            white,
-            true
-        ).apply {
+        gearButton = makeText("⚙", 21f, white, true).apply {
             isClickable = true
             isFocusable = true
             background = rounded(grey, 10)
@@ -304,13 +279,13 @@ class MainActivity : Activity() {
         customContainer.addView(
             customButton,
             LinearLayout.LayoutParams(0, dp(54), 1f).apply {
-                setMargins(dp(3), dp(3), dp(3), dp(3))
+                setMargins(dp(3), dp(3), dp(2), dp(3))
             }
         )
 
         customContainer.addView(
             gearButton,
-            LinearLayout.LayoutParams(dp(46), dp(46)).apply {
+            LinearLayout.LayoutParams(dp(40), dp(44)).apply {
                 setMargins(0, dp(3), dp(4), dp(3))
             }
         )
@@ -320,24 +295,26 @@ class MainActivity : Activity() {
         }
 
         gearButton.setOnClickListener {
-            showCustomDialog()
+            if (!running && !paused) showCustomDialog()
         }
 
-        root.addView(
+        secondRow.addView(
             customContainer,
-            LinearLayout.LayoutParams(-1, dp(60)).apply {
+            LinearLayout.LayoutParams(0, dp(60), 1f).apply {
                 setMargins(dp(4), dp(4), dp(4), dp(4))
             }
         )
 
-        // MAIN CONTROL BUTTON
+        root.addView(secondRow)
 
-        startButton = makeAction("ابدأ", blue, 20f)
+        // MAIN BUTTON
+
+        startButton = makeAction("ابدأ", green, 20f)
 
         root.addView(
             startButton,
-            LinearLayout.LayoutParams(-1, dp(62)).apply {
-                setMargins(0, dp(20), 0, dp(14))
+            LinearLayout.LayoutParams(-1, dp(60)).apply {
+                setMargins(0, dp(20), 0, dp(12))
             }
         )
 
@@ -352,80 +329,75 @@ class MainActivity : Activity() {
             }
         }
 
-        // SOUND AND VIBRATION TEXT BUTTONS
-
-        val notificationLabel = makeText(
-            "التنبيهات",
-            17f,
-            white,
-            true
-        )
-
-        root.addView(
-            notificationLabel,
-            params(-1, dp(40))
-        )
+        // SOUND AND VIBRATION AS TEXT ONLY
 
         val notificationRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
 
-        soundButton = makeAction("الصوت", green, 16f)
-        vibrationButton = makeAction("الاهتزاز", green, 16f)
+        soundText = makeText("الصوت: تشغيل", 16f, green, true).apply {
+            isClickable = true
+            isFocusable = true
+        }
+
+        vibrationText = makeText("الاهتزاز: تشغيل", 16f, green, true).apply {
+            isClickable = true
+            isFocusable = true
+        }
 
         notificationRow.addView(
-            soundButton,
-            LinearLayout.LayoutParams(0, dp(50), 1f).apply {
-                setMargins(0, dp(4), dp(5), dp(8))
-            }
+            soundText,
+            LinearLayout.LayoutParams(0, dp(42), 1f)
         )
 
         notificationRow.addView(
-            vibrationButton,
-            LinearLayout.LayoutParams(0, dp(50), 1f).apply {
-                setMargins(dp(5), dp(4), 0, dp(8))
-            }
+            vibrationText,
+            LinearLayout.LayoutParams(0, dp(42), 1f)
         )
 
         root.addView(notificationRow)
 
-        soundButton.setOnClickListener {
+        soundText.setOnClickListener {
             soundEnabled = !soundEnabled
 
             prefs.edit()
                 .putBoolean("sound_enabled", soundEnabled)
                 .apply()
 
-            updateSoundButtons()
+            updateSoundAppearance()
         }
 
-        vibrationButton.setOnClickListener {
+        vibrationText.setOnClickListener {
             vibrationEnabled = !vibrationEnabled
 
             prefs.edit()
                 .putBoolean("vibration_enabled", vibrationEnabled)
                 .apply()
 
-            updateSoundButtons()
+            updateSoundAppearance()
         }
 
-        // CHOOSE PHONE SOUND
+        // SELECT SOUND AS SMALL TEXT
 
-        val soundPickerButton = makeAction(
-            "اختيار صوت التنبيه من الهاتف",
-            grey,
-            15f
-        )
+        soundPickerText = makeText(
+            "Select Sound",
+            13f,
+            muted,
+            false
+        ).apply {
+            isClickable = true
+            isFocusable = true
+        }
 
         root.addView(
-            soundPickerButton,
-            LinearLayout.LayoutParams(-1, dp(48)).apply {
-                setMargins(0, dp(8), 0, dp(8))
+            soundPickerText,
+            LinearLayout.LayoutParams(-1, dp(34)).apply {
+                setMargins(0, dp(2), 0, dp(8))
             }
         )
 
-        soundPickerButton.setOnClickListener {
+        soundPickerText.setOnClickListener {
             chooseNotificationSound()
         }
 
@@ -443,10 +415,7 @@ class MainActivity : Activity() {
 
         items.forEach { (value, label) ->
 
-            val item = makeAction(label, card, 16f).apply {
-                setPadding(dp(4), 0, dp(4), 0)
-            }
-
+            val item = makeAction(label, card, 16f)
             presetViews[value] = item
 
             item.setOnClickListener {
@@ -464,14 +433,13 @@ class MainActivity : Activity() {
         return row
     }
 
-    // CUSTOM TIME DIALOG
+    // CUSTOM TIME WINDOW
 
     private fun showCustomDialog() {
 
         val input = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER or
                 InputType.TYPE_NUMBER_FLAG_DECIMAL
-
             textSize = 20f
             gravity = Gravity.CENTER
             setSingleLine(true)
@@ -484,18 +452,12 @@ class MainActivity : Activity() {
             setPadding(dp(24), dp(12), dp(24), dp(4))
         }
 
-        val label = makeText(
-            "أدخل الوقت بالثواني",
-            15f,
-            Color.DKGRAY
-        )
-
-        container.addView(label, params(-1, dp(38)))
-
         container.addView(
-            input,
-            params(-1, dp(52))
+            makeText("أدخل الوقت بالثواني", 15f, Color.DKGRAY),
+            params(-1, dp(38))
         )
+
+        container.addView(input, params(-1, dp(52)))
 
         val dialog = AlertDialog.Builder(this)
             .setTitle("تعديل الوقت المخصص")
@@ -509,39 +471,32 @@ class MainActivity : Activity() {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE)
                 .setOnClickListener {
 
-                    val value = input.text.toString()
-                        .toDoubleOrNull()
+                    val value = input.text.toString().toDoubleOrNull()
 
                     if (value == null || value <= 0) {
-                        input.error = "أدخل وقتًا صحيحًا أكبر من صفر"
+                        input.error = "أدخل وقتًا صحيحًا"
                         return@setOnClickListener
                     }
 
                     customSeconds = value
 
                     prefs.edit()
-                        .putString(
-                            "custom_seconds",
-                            customSeconds.toString()
-                        )
+                        .putString("custom_seconds", value.toString())
                         .apply()
 
                     if (selectedPreset == "custom") {
-                        selectedSeconds = customSeconds
+                        selectedSeconds = value
 
                         prefs.edit()
                             .putString(
                                 "threshold_seconds",
-                                selectedSeconds.toString()
+                                value.toString()
                             )
                             .apply()
 
                         timerText.text = "00:00.00"
-                        statusText.text =
-                            "الوقت المحدد: $customSeconds ثانية"
+                        statusText.text = "الوقت المحدد: $value ثانية"
                     }
-
-                    customButton.text = "مخصص"
 
                     dialog.dismiss()
                 }
@@ -554,65 +509,62 @@ class MainActivity : Activity() {
 
         if (running || paused) return
 
-        val newSeconds = if (value == "custom") {
+        val seconds = if (value == "custom") {
             customSeconds
         } else {
             value.toDoubleOrNull()
         }
 
-        if (newSeconds == null || newSeconds <= 0) {
+        if (seconds == null || seconds <= 0) {
             statusText.text = "أدخل وقتًا صحيحًا"
             return
         }
 
         selectedPreset = value
-        selectedSeconds = newSeconds
+        selectedSeconds = seconds
         finished = false
 
         prefs.edit()
             .putString("selected_preset", value)
-            .putString(
-                "threshold_seconds",
-                selectedSeconds.toString()
-            )
+            .putString("threshold_seconds", seconds.toString())
             .apply()
 
-        updatePresetAppearance()
-
         timerText.text = "00:00.00"
-        statusText.text =
-            "الوقت المحدد: $selectedSeconds ثانية"
+        statusText.text = "الوقت المحدد: $seconds ثانية"
 
+        updatePresetAppearance()
         updateControls()
     }
 
     private fun updatePresetAppearance() {
 
         presetViews.forEach { (value, view) ->
-
-            val selected = selectedPreset == value
-
             view.background = rounded(
-                if (selected) blue else card,
+                if (selectedPreset == value) blue else card,
                 12
             )
         }
 
+        customButton.setTextColor(
+            if (selectedPreset == "custom") Color.WHITE else white
+        )
+
+        customContainerBackground()
+    }
+
+    private fun customContainerBackground() {
+        // The custom option uses the same card style as the presets.
         customButton.background = rounded(
             if (selectedPreset == "custom") blue else card,
             10
         )
     }
 
-    // TIMER FUNCTIONS
+    // TIMER
 
     private fun startTimer() {
 
         if (running) return
-
-        if (selectedPreset == "custom") {
-            selectedSeconds = customSeconds
-        }
 
         elapsedBeforePause = 0L
         startTime = SystemClock.elapsedRealtime()
@@ -684,8 +636,6 @@ class MainActivity : Activity() {
         playAlert()
     }
 
-    // RESET AND START IMMEDIATELY
-
     private fun restartImmediately() {
 
         handler.removeCallbacks(tick)
@@ -701,42 +651,40 @@ class MainActivity : Activity() {
         statusText.text = "جارٍ العد..."
 
         updateControls()
-
         handler.post(tick)
     }
 
-    // SOUND SETTINGS
+    // TEXT COLORS
 
-    private fun updateSoundButtons() {
+    private fun updateSoundAppearance() {
 
-        soundButton.text = if (soundEnabled) {
+        soundText.text = if (soundEnabled) {
             "الصوت: تشغيل"
         } else {
             "الصوت: إيقاف"
         }
 
-        soundButton.background = rounded(
-            if (soundEnabled) green else red,
-            14
+        soundText.setTextColor(
+            if (soundEnabled) green else red
         )
 
-        vibrationButton.text = if (vibrationEnabled) {
+        vibrationText.text = if (vibrationEnabled) {
             "الاهتزاز: تشغيل"
         } else {
             "الاهتزاز: إيقاف"
         }
 
-        vibrationButton.background = rounded(
-            if (vibrationEnabled) green else red,
-            14
+        vibrationText.setTextColor(
+            if (vibrationEnabled) green else red
         )
     }
 
-    // PHONE SOUND PICKER
+    // SOUND PICKER
 
     private fun chooseNotificationSound() {
 
         try {
+
             val intent = Intent(
                 RingtoneManager.ACTION_RINGTONE_PICKER
             ).apply {
@@ -748,7 +696,7 @@ class MainActivity : Activity() {
 
                 putExtra(
                     RingtoneManager.EXTRA_RINGTONE_TITLE,
-                    "اختر صوت التنبيه"
+                    "Select Sound"
                 )
 
                 putExtra(
@@ -763,16 +711,11 @@ class MainActivity : Activity() {
 
                 putExtra(
                     RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,
-                    selectedSoundUri?.let {
-                        Uri.parse(it)
-                    }
+                    selectedSoundUri?.let { Uri.parse(it) }
                 )
             }
 
-            startActivityForResult(
-                intent,
-                SOUND_PICKER_REQUEST
-            )
+            startActivityForResult(intent, SOUND_REQUEST)
 
         } catch (_: Exception) {
             Toast.makeText(
@@ -783,7 +726,7 @@ class MainActivity : Activity() {
         }
     }
 
-    @Deprecated("Deprecated in Android API")
+    @Deprecated("Deprecated")
     override fun onActivityResult(
         requestCode: Int,
         resultCode: Int,
@@ -791,9 +734,7 @@ class MainActivity : Activity() {
     ) {
         super.onActivityResult(requestCode, resultCode, data)
 
-        if (requestCode == SOUND_PICKER_REQUEST &&
-            resultCode == RESULT_OK
-        ) {
+        if (requestCode == SOUND_REQUEST && resultCode == RESULT_OK) {
 
             val uri: Uri? = data?.getParcelableExtra(
                 RingtoneManager.EXTRA_RINGTONE_PICKED_URI
@@ -818,6 +759,7 @@ class MainActivity : Activity() {
         if (soundEnabled) {
 
             try {
+
                 val uri = selectedSoundUri?.let {
                     Uri.parse(it)
                 } ?: RingtoneManager.getDefaultUri(
@@ -826,11 +768,7 @@ class MainActivity : Activity() {
 
                 ringtone?.stop()
 
-                ringtone = RingtoneManager.getRingtone(
-                    this,
-                    uri
-                )
-
+                ringtone = RingtoneManager.getRingtone(this, uri)
                 ringtone?.play()
 
             } catch (_: Exception) {}
@@ -839,9 +777,9 @@ class MainActivity : Activity() {
         if (vibrationEnabled) {
 
             try {
+
                 val vibrator =
-                    getSystemService(Context.VIBRATOR_SERVICE)
-                        as Vibrator
+                    getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
 
                 if (vibrator.hasVibrator()) {
 
@@ -865,7 +803,7 @@ class MainActivity : Activity() {
         }
     }
 
-    // UI CONTROL
+    // BUTTON STATES
 
     private fun updateControls() {
 
@@ -878,10 +816,9 @@ class MainActivity : Activity() {
 
         startButton.background = rounded(
             when {
-                finished -> grey
+                running && !paused -> red
                 paused -> blue
-                running -> grey
-                else -> blue
+                else -> green
             },
             14
         )
@@ -894,9 +831,8 @@ class MainActivity : Activity() {
         }
 
         customButton.isEnabled = canChangeTime
-        customButton.alpha = if (canChangeTime) 1f else 0.5f
-
         gearButton.isEnabled = canChangeTime
+        customButton.alpha = if (canChangeTime) 1f else 0.5f
         gearButton.alpha = if (canChangeTime) 1f else 0.5f
     }
 
@@ -934,7 +870,6 @@ class MainActivity : Activity() {
     override fun onDestroy() {
 
         running = false
-
         handler.removeCallbacks(tick)
 
         try {
